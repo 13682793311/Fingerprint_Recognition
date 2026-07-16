@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+
+# IDE and Codex metadata
+.idea/
+.agents/
+.codex/
+
+# Runtime output
+tmp/
+
+# OS files
+.DS_Store
+Thumbs.db
