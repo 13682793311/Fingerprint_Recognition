@@ -29,7 +29,7 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(text, "1 2 45 \n3 4 90 \n")
 
     def test_dashboard_exposes_three_images_and_read_only_results(self):
-        self.assertEqual(self.window.windowTitle(), "指纹特征分析")
+        self.assertEqual(self.window.windowTitle(), "\u6307\u7eb9\u8eab\u4efd\u9a8c\u8bc1\u7cfb\u7edf")
         self.assertEqual(
             [
                 self.window.raw_img.objectName(),
@@ -42,6 +42,23 @@ class MainWindowTests(unittest.TestCase):
         self.assertTrue(self.window.textbox2.isReadOnly())
         self.assertGreaterEqual(self.window.minimumWidth(), 1060)
         self.assertGreaterEqual(self.window.minimumHeight(), 680)
+
+    def test_window_exposes_four_modes(self):
+        self.assertEqual(
+            set(self.window.mode_buttons),
+            {"analysis", "enroll", "verify", "records"},
+        )
+        self.assertEqual(self.window.content_stack.count(), 4)
+
+    def test_switch_mode_changes_content_without_replacing_header(self):
+        header = self.window.header
+
+        self.window.switch_mode("verify")
+
+        self.assertIs(self.window.header, header)
+        self.assertIs(
+            self.window.content_stack.currentWidget(), self.window.verify_page
+        )
 
     def test_read_image_supports_unicode_path(self):
         image = self.window.read_image(os.path.abspath(os.path.join("img", "fp.bmp")))
