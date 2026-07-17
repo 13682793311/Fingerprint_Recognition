@@ -10,7 +10,7 @@ from .extractor import FingerprintTemplate, Minutia, decode_descriptors
 
 # Calibrated on CrossMatch scans 3-5; scans 6-8 were held out for testing.
 DESCRIPTOR_RATIO = 0.75
-DEFAULT_THRESHOLD = 0.026
+DEFAULT_THRESHOLD = 0.008
 
 
 
@@ -27,16 +27,28 @@ class MatchResult:
 def _angle_difference(first: float, second: float) -> float:
     return abs((first - second + 180.0) % 360.0 - 180.0)
 
+def _ratio_matches(source: np.ndarray, target: np.ndarray) -> set[tuple[int, int]]:
+    pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(
+        np.asarray(source, np.float32), np.asarray(target, np.float32), k=2
+    )
+    return {
+        (pair[0].queryIdx, pair[0].trainIdx)
+        for pair in pairs
+        if len(pair) == 2
+        and pair[0].distance < DESCRIPTOR_RATIO * pair[1].distance
+    }
+
+
 def descriptor_score(reference: np.ndarray, query: np.ndarray) -> float:
     if len(reference) < 2 or len(query) < 2:
         return 0.0
-    pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(
-        np.asarray(reference, np.float32), np.asarray(query, np.float32), k=2
+    forward = _ratio_matches(reference, query)
+    reverse = _ratio_matches(query, reference)
+    mutual_count = sum(
+        (query_index, reference_index) in reverse
+        for reference_index, query_index in forward
     )
-    good = sum(
-        1 for pair in pairs if len(pair) == 2 and pair[0].distance < DESCRIPTOR_RATIO * pair[1].distance
-    )
-    return good / max(1, min(len(reference), len(query)))
+    return mutual_count / min(len(reference), len(query))
 
 
 def _aligned_pairs(

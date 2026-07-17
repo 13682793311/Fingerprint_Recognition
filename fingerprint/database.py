@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
+from typing import Iterable
 
 from .extractor import FingerprintTemplate
 
@@ -77,6 +78,57 @@ class FingerprintDatabase:
                 DO UPDATE SET template_json = excluded.template_json
                 """,
                 (user_id, finger_id, str(source_path), template.to_json()),
+            )
+
+    def replace_finger_templates(
+        self,
+        person_id: str,
+        name: str,
+        finger_id: str,
+        templates: Iterable[tuple[FingerprintTemplate, str]],
+    ) -> None:
+        person_id = person_id.strip()
+        name = name.strip()
+        finger_id = finger_id.strip()
+        entries = tuple(templates)
+        if not person_id or not name or not finger_id:
+            raise ValueError("person_id, name and finger_id are required")
+        if len(entries) != 2:
+            raise ValueError("Exactly two fingerprint templates are required")
+        if len({source_path for _, source_path in entries}) != 2:
+            raise ValueError("Fingerprint template source paths must be distinct")
+        payloads = tuple(
+            (finger_id, source_path, template.to_json())
+            for template, source_path in entries
+        )
+        with self.connection:
+            self.connection.execute(
+                """
+                INSERT INTO users(person_id, name) VALUES (?, ?)
+                ON CONFLICT(person_id) DO UPDATE SET name = excluded.name
+                """,
+                (person_id, name),
+            )
+            user_id = self.connection.execute(
+                "SELECT id FROM users WHERE person_id = ?", (person_id,)
+            ).fetchone()[0]
+            self.connection.execute(
+                """
+                DELETE FROM fingerprint_templates
+                WHERE user_id = ? AND finger_id = ?
+                """,
+                (user_id, finger_id),
+            )
+            self.connection.executemany(
+                """
+                INSERT INTO fingerprint_templates(
+                    user_id, finger_id, source_path, template_json
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (
+                    (user_id, stored_finger_id, source_path, template_json)
+                    for stored_finger_id, source_path, template_json in payloads
+                ),
             )
 
     def get_templates(

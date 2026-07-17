@@ -1,6 +1,7 @@
 """Application use cases for local fingerprint enrollment and verification."""
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -39,14 +40,18 @@ class FingerprintService:
         paths = tuple(image_paths)
         if len(paths) != 2:
             raise ValueError("Enrollment requires exactly two fingerprint images")
-        for path in paths:
-            self.database.enroll(
-                person_id,
-                name,
-                finger_id,
-                self.extractor(path),
-                str(path),
-            )
+        normalized_paths = {
+            os.path.normcase(os.path.abspath(os.fspath(path))) for path in paths
+        }
+        if len(normalized_paths) != 2:
+            raise ValueError("Enrollment requires two distinct fingerprint images")
+        templates = tuple(self.extractor(path) for path in paths)
+        self.database.replace_finger_templates(
+            person_id,
+            name,
+            finger_id,
+            tuple(zip(templates, (str(path) for path in paths))),
+        )
 
     def verify(
         self, person_id: str, finger_id: str, query_path: str | Path

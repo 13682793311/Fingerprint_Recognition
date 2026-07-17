@@ -24,6 +24,8 @@ class FingerprintServiceTests(unittest.TestCase):
         self.templates = {
             "one.tif": make_template(),
             "two.tif": make_template(0.001),
+            "three.tif": make_template(0.003),
+            "four.tif": make_template(0.004),
             "query.tif": make_template(0.002),
         }
         self.service = FingerprintService(
@@ -46,6 +48,46 @@ class FingerprintServiceTests(unittest.TestCase):
         stored = self.database.get_templates("001", "right_index")
 
         self.assertEqual(len(stored), 2)
+
+    def test_enroll_rejects_duplicate_image_paths(self):
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            self.service.enroll(
+                "001", "Alice", "right_index", ["one.tif", "one.tif"]
+            )
+
+        self.assertEqual(self.database.get_templates("001", "right_index"), [])
+
+    def test_enroll_is_unchanged_when_second_extraction_fails(self):
+        calls = []
+
+        def failing_extractor(path):
+            calls.append(str(path))
+            if str(path) == "two.tif":
+                raise ValueError("second extraction failed")
+            return self.templates[str(path)]
+
+        service = FingerprintService(self.database, extractor=failing_extractor)
+
+        with self.assertRaisesRegex(ValueError, "second extraction failed"):
+            service.enroll(
+                "001", "Alice", "right_index", ["one.tif", "two.tif"]
+            )
+
+        self.assertEqual(calls, ["one.tif", "two.tif"])
+        self.assertEqual(self.database.get_templates("001", "right_index"), [])
+
+    def test_reenrollment_replaces_existing_two_templates(self):
+        self.service.enroll(
+            "001", "Alice", "right_index", ["one.tif", "two.tif"]
+        )
+
+        self.service.enroll(
+            "001", "Alice", "right_index", ["three.tif", "four.tif"]
+        )
+
+        stored = self.database.get_templates("001", "right_index")
+        self.assertEqual(len(stored), 2)
+        self.assertEqual(stored, [self.templates["three.tif"], self.templates["four.tif"]])
 
     def test_verify_returns_best_enrolled_score(self):
         self.service.enroll(

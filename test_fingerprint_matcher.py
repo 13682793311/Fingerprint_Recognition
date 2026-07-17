@@ -79,9 +79,20 @@ class FingerprintMatcherTests(unittest.TestCase):
         self.assertEqual(impostor, 0.0)
 
 
+    def test_descriptor_score_pairs_each_descriptor_at_most_once(self):
+        reference = np.array(
+            [[0.0, 0.0], [0.01, 0.0], [1.0, 1.0], [1.01, 1.0]],
+            dtype=np.float32,
+        )
+        query = np.array([[0.0, 0.0], [1.0, 1.0]], dtype=np.float32)
+
+        score = descriptor_score(reference, query)
+
+        self.assertAlmostEqual(score, 1.0)
+
     def test_crossmatch_calibration_constants(self):
         self.assertEqual(DESCRIPTOR_RATIO, 0.75)
-        self.assertEqual(DEFAULT_THRESHOLD, 0.026)
+        self.assertEqual(DEFAULT_THRESHOLD, 0.008)
 
 if __name__ == "__main__":
     unittest.main()
