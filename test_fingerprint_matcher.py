@@ -1,8 +1,15 @@
 import math
 import unittest
+import numpy as np
+
 
 from fingerprint.extractor import FingerprintTemplate, Minutia
-from fingerprint.matcher import match_templates
+from fingerprint.matcher import (
+    DEFAULT_THRESHOLD,
+    DESCRIPTOR_RATIO,
+    descriptor_score,
+    match_templates,
+)
 
 
 def template(points):
@@ -60,6 +67,21 @@ class FingerprintMatcherTests(unittest.TestCase):
         self.assertEqual(result.matched_count, 1)
         self.assertAlmostEqual(result.score, 2 / 3)
 
+    def test_descriptor_score_separates_similar_and_unrelated_features(self):
+        reference = np.eye(4, dtype=np.float32)
+        similar = reference + 0.001
+        unrelated = np.full((4, 4), 0.5, dtype=np.float32)
+
+        genuine = descriptor_score(reference, similar)
+        impostor = descriptor_score(reference, unrelated)
+
+        self.assertGreater(genuine, 0.9)
+        self.assertEqual(impostor, 0.0)
+
+
+    def test_crossmatch_calibration_constants(self):
+        self.assertEqual(DESCRIPTOR_RATIO, 0.75)
+        self.assertEqual(DEFAULT_THRESHOLD, 0.026)
 
 if __name__ == "__main__":
     unittest.main()

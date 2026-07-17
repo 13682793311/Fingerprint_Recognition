@@ -1,10 +1,12 @@
 """Fingerprint image loading and serializable minutiae templates."""
 
+import base64
 from dataclasses import asdict, dataclass
 import json
 import math
 from pathlib import Path
 from typing import Iterable
+import zlib
 
 import cv2
 import numpy as np
@@ -26,6 +28,8 @@ class FingerprintTemplate:
     height: int
     minutiae: tuple[Minutia, ...]
     source: str = ""
+    descriptor_data: str = ""
+    descriptor_count: int = 0
 
     def to_json(self) -> str:
         payload = {
@@ -34,6 +38,8 @@ class FingerprintTemplate:
             "height": self.height,
             "source": self.source,
             "minutiae": [asdict(point) for point in self.minutiae],
+            "descriptor_data": self.descriptor_data,
+            "descriptor_count": self.descriptor_count,
         }
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
@@ -47,6 +53,8 @@ class FingerprintTemplate:
             height=int(payload["height"]),
             source=str(payload.get("source", "")),
             minutiae=tuple(Minutia(**point) for point in payload["minutiae"]),
+            descriptor_data=str(payload.get("descriptor_data", "")),
+            descriptor_count=int(payload.get("descriptor_count", 0)),
         )
 
 
@@ -57,6 +65,23 @@ def read_image(path: str | Path, grayscale: bool = False) -> np.ndarray | None:
         return None
     mode = cv2.IMREAD_GRAYSCALE if grayscale else cv2.IMREAD_COLOR
     return cv2.imdecode(encoded, mode)
+
+
+def encode_descriptors(descriptors: np.ndarray | None) -> str:
+    if descriptors is None or descriptors.size == 0:
+        return ""
+    data = np.asarray(descriptors, dtype=np.float32).tobytes()
+    return base64.b64encode(zlib.compress(data)).decode("ascii")
+
+
+def decode_descriptors(value: str, count: int) -> np.ndarray:
+    if not value or count <= 0:
+        return np.empty((0, 0), dtype=np.float32)
+    data = zlib.decompress(base64.b64decode(value))
+    values = np.frombuffer(data, dtype=np.float32)
+    if values.size % count:
+        raise ValueError("Invalid descriptor payload")
+    return values.reshape(count, values.size // count).copy()
 
 
 def filter_minutiae(
@@ -116,4 +141,13 @@ def extract_template(path: str | Path, max_dimension: int = 480) -> FingerprintT
     binary = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 17, 4)
     cleaned = morphology.remove_small_objects(binary > 0, min_size=12)
     skeleton = morphology.skeletonize(cleaned)
-    return FingerprintTemplate(original_width, original_height, extract_minutiae_from_skeleton(skeleton), str(path))
+    _, descriptors = cv2.SIFT_create(nfeatures=500, contrastThreshold=0.02).detectAndCompute(enhanced, None)
+    descriptor_count = 0 if descriptors is None else len(descriptors)
+    return FingerprintTemplate(
+        width=original_width,
+        height=original_height,
+        minutiae=extract_minutiae_from_skeleton(skeleton),
+        source=str(path),
+        descriptor_data=encode_descriptors(descriptors),
+        descriptor_count=descriptor_count,
+    )

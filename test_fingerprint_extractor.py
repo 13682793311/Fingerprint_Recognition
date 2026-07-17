@@ -9,6 +9,8 @@ import numpy as np
 from fingerprint.extractor import (
     FingerprintTemplate,
     Minutia,
+    decode_descriptors,
+    encode_descriptors,
     extract_minutiae_from_skeleton,
     filter_minutiae,
     read_image,
@@ -28,6 +30,13 @@ class FingerprintExtractorTests(unittest.TestCase):
 
         self.assertEqual(restored, template)
         self.assertEqual(json.loads(template.to_json())["version"], 1)
+
+    def test_descriptor_encoding_round_trip(self):
+        descriptors = np.arange(24, dtype=np.float32).reshape(3, 8)
+
+        restored = decode_descriptors(encode_descriptors(descriptors), 3)
+
+        np.testing.assert_allclose(restored, descriptors)
 
     def test_filter_removes_border_points_and_merges_duplicates(self):
         points = [

@@ -3,7 +3,15 @@
 from dataclasses import dataclass
 import math
 
-from .extractor import FingerprintTemplate, Minutia
+import cv2
+import numpy as np
+
+from .extractor import FingerprintTemplate, Minutia, decode_descriptors
+
+# Calibrated on CrossMatch scans 3-5; scans 6-8 were held out for testing.
+DESCRIPTOR_RATIO = 0.75
+DEFAULT_THRESHOLD = 0.026
+
 
 
 @dataclass(frozen=True)
@@ -18,6 +26,17 @@ class MatchResult:
 
 def _angle_difference(first: float, second: float) -> float:
     return abs((first - second + 180.0) % 360.0 - 180.0)
+
+def descriptor_score(reference: np.ndarray, query: np.ndarray) -> float:
+    if len(reference) < 2 or len(query) < 2:
+        return 0.0
+    pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(
+        np.asarray(reference, np.float32), np.asarray(query, np.float32), k=2
+    )
+    good = sum(
+        1 for pair in pairs if len(pair) == 2 and pair[0].distance < DESCRIPTOR_RATIO * pair[1].distance
+    )
+    return good / max(1, min(len(reference), len(query)))
 
 
 def _aligned_pairs(
@@ -58,11 +77,26 @@ def _aligned_pairs(
 def match_templates(
     reference_template: FingerprintTemplate,
     query_template: FingerprintTemplate,
-    threshold: float = 0.35,
+    threshold: float = DEFAULT_THRESHOLD,
     distance_tolerance: float = 0.035,
     angle_tolerance: float = 25.0,
 ) -> MatchResult:
     """Align a query template to a reference and return a Dice-style score."""
+    if reference_template.descriptor_data and query_template.descriptor_data:
+        reference_descriptors = decode_descriptors(
+            reference_template.descriptor_data, reference_template.descriptor_count
+        )
+        query_descriptors = decode_descriptors(
+            query_template.descriptor_data, query_template.descriptor_count
+        )
+        score = descriptor_score(reference_descriptors, query_descriptors)
+        matched = round(score * min(len(reference_descriptors), len(query_descriptors)))
+        return MatchResult(
+            score=score,
+            matched_count=matched,
+            rotation=0.0, dx=0.0, dy=0.0,
+            accepted=score >= threshold,
+        )
     reference = tuple(
         sorted(reference_template.minutiae, key=lambda item: item.quality, reverse=True)[:80]
     )
