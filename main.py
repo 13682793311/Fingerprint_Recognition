@@ -9,6 +9,8 @@ from PyQt5.QtGui import QFont, QIcon, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QFileDialog,
+    QComboBox,
+    QGridLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,6 +24,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from fingerprint.database import FingerprintDatabase
+from fingerprint.service import FingerprintService
 from pre_process import process
 
 
@@ -34,6 +38,10 @@ class Ui_MainWindow(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.base_dir = os.path.dirname(os.path.abspath(__file__))
+        self._database = None
+        self._service = None
+        self.enrollment_paths = [None, None]
+        self.verification_path = None
         self.resize(1280, 760)
         self.setMinimumSize(1060, 680)
         self.setWindowTitle("\u6307\u7eb9\u8eab\u4efd\u9a8c\u8bc1\u7cfb\u7edf")
@@ -104,12 +112,8 @@ class Ui_MainWindow(QtWidgets.QWidget):
 
         self.content_stack = QStackedWidget()
         self.analysis_page = self.create_analysis_page()
-        self.enroll_page = self.create_placeholder_page(
-            "\u6307\u7eb9\u767b\u8bb0", "\u767b\u8bb0\u540c\u4e00\u624b\u6307\u7684\u4e24\u5f20\u56fe\u50cf"
-        )
-        self.verify_page = self.create_placeholder_page(
-            "1:1 \u6307\u7eb9\u8eab\u4efd\u9a8c\u8bc1", "\u9009\u62e9\u8eab\u4efd\u4e0e\u5f85\u9a8c\u8bc1\u56fe\u50cf"
-        )
+        self.enroll_page = self.create_enroll_page()
+        self.verify_page = self.create_verify_page()
         self.records_page = self.create_placeholder_page(
             "\u672c\u5730\u767b\u8bb0\u8bb0\u5f55", "\u67e5\u770b\u548c\u5220\u9664\u5df2\u767b\u8bb0\u6307\u7eb9"
         )
@@ -191,6 +195,131 @@ class Ui_MainWindow(QtWidgets.QWidget):
         layout.addWidget(card, 1)
         return page
 
+    def create_finger_combo(self):
+        combo = QComboBox()
+        for label, value in (
+            ("\u53f3\u624b\u62c7\u6307", "right_thumb"),
+            ("\u53f3\u624b\u98df\u6307", "right_index"),
+            ("\u53f3\u624b\u4e2d\u6307", "right_middle"),
+            ("\u53f3\u624b\u65e0\u540d\u6307", "right_ring"),
+            ("\u53f3\u624b\u5c0f\u6307", "right_little"),
+            ("\u5de6\u624b\u62c7\u6307", "left_thumb"),
+            ("\u5de6\u624b\u98df\u6307", "left_index"),
+            ("\u5de6\u624b\u4e2d\u6307", "left_middle"),
+            ("\u5de6\u624b\u65e0\u540d\u6307", "left_ring"),
+            ("\u5de6\u624b\u5c0f\u6307", "left_little"),
+        ):
+            combo.addItem(label, value)
+        return combo
+
+    def create_enroll_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setSpacing(10)
+        heading = QLabel("\u767b\u8bb0\u4eba\u5458\u4fe1\u606f")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        card = QFrame()
+        card.setObjectName("card")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 18, 18, 18)
+        card_layout.setSpacing(14)
+        form = QGridLayout()
+        self.enroll_person_id = QLineEdit()
+        self.enroll_person_id.setPlaceholderText("001")
+        self.enroll_name = QLineEdit()
+        self.enroll_name.setPlaceholderText("\u59d3\u540d")
+        self.enroll_finger_id = self.create_finger_combo()
+        for column, (label, widget) in enumerate((
+            ("\u4eba\u5458\u7f16\u53f7", self.enroll_person_id),
+            ("\u59d3\u540d", self.enroll_name),
+            ("\u624b\u6307", self.enroll_finger_id),
+        )):
+            form.addWidget(QLabel(label), 0, column)
+            form.addWidget(widget, 1, column)
+        card_layout.addLayout(form)
+        path_row = QHBoxLayout()
+        self.enrollment_path_labels = []
+        for slot in range(2):
+            upload = QFrame()
+            upload.setObjectName("uploadCard")
+            upload_layout = QVBoxLayout(upload)
+            path_label = QLabel(
+                f"\u767b\u8bb0\u56fe\u50cf {slot + 1}\n\u672a\u9009\u62e9\u6587\u4ef6"
+            )
+            path_label.setObjectName("uploadText")
+            path_label.setAlignment(Qt.AlignCenter)
+            button = QPushButton("\u9009\u62e9\u56fe\u50cf")
+            button.clicked.connect(
+                lambda checked=False, index=slot: self.select_enrollment_image(index)
+            )
+            upload_layout.addStretch()
+            upload_layout.addWidget(path_label)
+            upload_layout.addWidget(button)
+            upload_layout.addStretch()
+            self.enrollment_path_labels.append(path_label)
+            path_row.addWidget(upload, 1)
+        card_layout.addLayout(path_row, 1)
+        action_row = QHBoxLayout()
+        self.enroll_status = QLabel(
+            "\u8bf7\u9009\u62e9\u540c\u4e00\u624b\u6307\u7684\u4e24\u5f20\u56fe\u50cf"
+        )
+        self.enroll_status.setObjectName("helperText")
+        self.enroll_button = QPushButton("\u4fdd\u5b58\u6307\u7eb9\u767b\u8bb0")
+        self.enroll_button.clicked.connect(self.enroll_current_finger)
+        action_row.addWidget(self.enroll_status)
+        action_row.addStretch()
+        action_row.addWidget(self.enroll_button)
+        card_layout.addLayout(action_row)
+        layout.addWidget(card, 1)
+        return page
+
+    def create_verify_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setSpacing(10)
+        heading = QLabel("1:1 \u6307\u7eb9\u8eab\u4efd\u9a8c\u8bc1")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        card = QFrame()
+        card.setObjectName("card")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 18, 18, 18)
+        card_layout.setSpacing(14)
+        form = QGridLayout()
+        self.verify_person_id = QLineEdit()
+        self.verify_person_id.setPlaceholderText("001")
+        self.verify_finger_id = self.create_finger_combo()
+        form.addWidget(QLabel("\u4eba\u5458\u7f16\u53f7"), 0, 0)
+        form.addWidget(QLabel("\u624b\u6307"), 0, 1)
+        form.addWidget(self.verify_person_id, 1, 0)
+        form.addWidget(self.verify_finger_id, 1, 1)
+        card_layout.addLayout(form)
+        self.verification_path_label = QLabel(
+            "\u5f85\u9a8c\u8bc1\u56fe\u50cf\n\u672a\u9009\u62e9\u6587\u4ef6"
+        )
+        self.verification_path_label.setObjectName("uploadText")
+        self.verification_path_label.setAlignment(Qt.AlignCenter)
+        self.verification_path_label.setMinimumHeight(120)
+        card_layout.addWidget(self.verification_path_label)
+        choose_button = QPushButton("\u9009\u62e9\u5f85\u9a8c\u8bc1\u56fe\u50cf")
+        choose_button.clicked.connect(self.select_verification_image)
+        card_layout.addWidget(choose_button)
+        self.verify_button = QPushButton("\u5f00\u59cb\u8eab\u4efd\u9a8c\u8bc1")
+        self.verify_button.clicked.connect(self.verify_current_finger)
+        card_layout.addWidget(self.verify_button)
+        self.verify_result = QLabel("\u7b49\u5f85\u9a8c\u8bc1")
+        self.verify_result.setObjectName("verifyResult")
+        self.verify_result.setAlignment(Qt.AlignCenter)
+        self.verify_score = QLabel("")
+        self.verify_score.setObjectName("helperText")
+        self.verify_score.setAlignment(Qt.AlignCenter)
+        card_layout.addWidget(self.verify_result)
+        card_layout.addWidget(self.verify_score)
+        layout.addWidget(card, 1)
+        return page
     def switch_mode(self, mode):
         self.content_stack.setCurrentWidget(self.pages[mode])
         for key, button in self.mode_buttons.items():
@@ -204,6 +333,107 @@ class Ui_MainWindow(QtWidgets.QWidget):
         self.status_label.setText(status[mode])
         self.select_button.setVisible(mode == "analysis")
 
+    def get_service(self):
+        if self._service is None:
+            database_path = os.path.join(self.base_dir, "data", "fingerprints.db")
+            self._database = FingerprintDatabase(database_path)
+            self._service = FingerprintService(self._database)
+        return self._service
+
+    def select_enrollment_image(self, slot):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "\u9009\u62e9\u767b\u8bb0\u6307\u7eb9\u56fe\u50cf", "", self.IMAGE_FILTER
+        )
+        if not path:
+            return
+        self.enrollment_paths[slot] = path
+        self.enrollment_path_labels[slot].setText(
+            f"\u767b\u8bb0\u56fe\u50cf {slot + 1}\n{os.path.basename(path)}"
+        )
+
+    def select_verification_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "\u9009\u62e9\u5f85\u9a8c\u8bc1\u6307\u7eb9\u56fe\u50cf", "", self.IMAGE_FILTER
+        )
+        if not path:
+            return
+        self.verification_path = path
+        self.verification_path_label.setText(
+            f"\u5f85\u9a8c\u8bc1\u56fe\u50cf\n{os.path.basename(path)}"
+        )
+
+    def enroll_current_finger(self):
+        person_id = self.enroll_person_id.text().strip()
+        name = self.enroll_name.text().strip()
+        if not person_id or not name or any(path is None for path in self.enrollment_paths):
+            QMessageBox.warning(
+                self,
+                "\u767b\u8bb0\u5931\u8d25",
+                "\u8bf7\u586b\u5199\u4eba\u5458\u4fe1\u606f\u5e76\u9009\u62e9\u4e24\u5f20\u6307\u7eb9\u56fe\u50cf",
+            )
+            return
+        self.enroll_button.setEnabled(False)
+        QApplication.processEvents()
+        try:
+            self.get_service().enroll(
+                person_id,
+                name,
+                self.enroll_finger_id.currentData(),
+                self.enrollment_paths,
+            )
+            self.enroll_status.setText("\u6307\u7eb9\u767b\u8bb0\u5df2\u4fdd\u5b58")
+            self.status_label.setText("\u767b\u8bb0\u5b8c\u6210")
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "\u767b\u8bb0\u5931\u8d25",
+                f"\u6307\u7eb9\u767b\u8bb0\u65f6\u53d1\u751f\u9519\u8bef:\n{error}",
+            )
+        finally:
+            self.enroll_button.setEnabled(True)
+
+    def verify_current_finger(self):
+        person_id = self.verify_person_id.text().strip()
+        if not person_id or not self.verification_path:
+            QMessageBox.warning(
+                self,
+                "\u9a8c\u8bc1\u5931\u8d25",
+                "\u8bf7\u586b\u5199\u4eba\u5458\u7f16\u53f7\u5e76\u9009\u62e9\u5f85\u9a8c\u8bc1\u56fe\u50cf",
+            )
+            return
+        self.verify_button.setEnabled(False)
+        QApplication.processEvents()
+        try:
+            result = self.get_service().verify(
+                person_id,
+                self.verify_finger_id.currentData(),
+                self.verification_path,
+            )
+            self.verify_result.setText(
+                "\u8eab\u4efd\u9a8c\u8bc1\u901a\u8fc7"
+                if result.accepted
+                else "\u8eab\u4efd\u9a8c\u8bc1\u672a\u901a\u8fc7"
+            )
+            self.verify_score.setText(
+                f"\u5339\u914d\u5206\u6570 {result.score:.3f} | "
+                f"\u9608\u503c {result.threshold:.3f} | "
+                f"{result.template_count} \u4e2a\u767b\u8bb0\u6a21\u677f"
+            )
+            self.status_label.setText("\u9a8c\u8bc1\u5b8c\u6210")
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "\u9a8c\u8bc1\u5931\u8d25",
+                f"\u6307\u7eb9\u9a8c\u8bc1\u65f6\u53d1\u751f\u9519\u8bef:\n{error}",
+            )
+        finally:
+            self.verify_button.setEnabled(True)
+
+    def closeEvent(self, event):
+        if self._database is not None:
+            self._database.close()
+            self._database = None
+        super().closeEvent(event)
     def create_image_card(self, step, title, object_name):
         card = QFrame()
         card.setObjectName("card")
@@ -268,7 +498,10 @@ class Ui_MainWindow(QtWidgets.QWidget):
             QPushButton:disabled { background: #C9AAA5; }
             QPushButton#modeButton { background: #EEE4DB; color: #75685F; padding: 8px 16px; }
             QPushButton#modeButton:checked { background: #A44A3F; color: white; }
-            QTextEdit, QLineEdit { background: #FFFDFA; border: 1px solid #E5D9CD; border-radius: 7px; padding: 7px; selection-background-color: #D9B4AE; }
+            QFrame#uploadCard { background: #F1E9E2; border: 1px dashed #D8C8BB; border-radius: 8px; }
+            QLabel#uploadText, QLabel#helperText { background: transparent; color: #7B6F66; }
+            QLabel#verifyResult { background: #F2DFDC; color: #8B423A; border-radius: 8px; padding: 14px; font-size: 18px; font-weight: 700; }
+            QTextEdit, QLineEdit, QComboBox { background: #FFFDFA; border: 1px solid #E5D9CD; border-radius: 7px; padding: 7px; selection-background-color: #D9B4AE; }
             QLineEdit#countBadge { background: #F2DFDC; color: #8B423A; border: 0; font-weight: 700; }
             QLabel#tableHeader { background: #F1E9E2; color: #75685F; border-radius: 6px; padding: 7px; font-weight: 700; }
             QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }

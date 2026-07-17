@@ -3,12 +3,13 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PyQt5.QtWidgets import QApplication
 
 from main import Ui_MainWindow
+from fingerprint.service import VerificationResult
 
 
 class MainWindowTests(unittest.TestCase):
@@ -59,6 +60,69 @@ class MainWindowTests(unittest.TestCase):
         self.assertIs(
             self.window.content_stack.currentWidget(), self.window.verify_page
         )
+
+    def test_enrollment_handler_sends_two_paths_to_service(self):
+        service = Mock()
+        self.window._service = service
+        self.window.enroll_person_id.setText("001")
+        self.window.enroll_name.setText("Alice")
+        index = self.window.enroll_finger_id.findData("right_index")
+        self.window.enroll_finger_id.setCurrentIndex(index)
+        self.window.enrollment_paths = ["one.tif", "two.tif"]
+
+        self.window.enroll_current_finger()
+
+        service.enroll.assert_called_once_with(
+            "001", "Alice", "right_index", ["one.tif", "two.tif"]
+        )
+        self.assertIn(
+            "\u5df2\u4fdd\u5b58", self.window.enroll_status.text()
+        )
+
+    def test_verification_handler_displays_result(self):
+        service = Mock()
+        service.verify.return_value = VerificationResult(
+            score=0.092,
+            accepted=True,
+            matched_count=46,
+            template_count=2,
+            threshold=0.026,
+        )
+        self.window._service = service
+        self.window.verify_person_id.setText("001")
+        index = self.window.verify_finger_id.findData("right_index")
+        self.window.verify_finger_id.setCurrentIndex(index)
+        self.window.verification_path = "query.tif"
+
+        self.window.verify_current_finger()
+
+        service.verify.assert_called_once_with(
+            "001", "right_index", "query.tif"
+        )
+        self.assertIn(
+            "\u9a8c\u8bc1\u901a\u8fc7", self.window.verify_result.text()
+        )
+        self.assertIn("0.092", self.window.verify_score.text())
+
+    @patch("main.QFileDialog.getOpenFileName")
+    def test_select_enrollment_image_updates_requested_slot(self, dialog):
+        path = os.path.abspath(os.path.join("img", "fp.bmp"))
+        dialog.return_value = (path, "Bitmap (*.bmp)")
+
+        self.window.select_enrollment_image(1)
+
+        self.assertEqual(self.window.enrollment_paths[1], path)
+        self.assertIn("fp.bmp", self.window.enrollment_path_labels[1].text())
+
+    @patch("main.QFileDialog.getOpenFileName")
+    def test_select_verification_image_updates_query_path(self, dialog):
+        path = os.path.abspath(os.path.join("img", "fp.bmp"))
+        dialog.return_value = (path, "Bitmap (*.bmp)")
+
+        self.window.select_verification_image()
+
+        self.assertEqual(self.window.verification_path, path)
+        self.assertIn("fp.bmp", self.window.verification_path_label.text())
 
     def test_read_image_supports_unicode_path(self):
         image = self.window.read_image(os.path.abspath(os.path.join("img", "fp.bmp")))
