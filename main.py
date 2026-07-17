@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QGridLayout,
     QFrame,
+    QHeaderView,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -19,6 +20,8 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -114,9 +117,7 @@ class Ui_MainWindow(QtWidgets.QWidget):
         self.analysis_page = self.create_analysis_page()
         self.enroll_page = self.create_enroll_page()
         self.verify_page = self.create_verify_page()
-        self.records_page = self.create_placeholder_page(
-            "\u672c\u5730\u767b\u8bb0\u8bb0\u5f55", "\u67e5\u770b\u548c\u5220\u9664\u5df2\u767b\u8bb0\u6307\u7eb9"
-        )
+        self.records_page = self.create_records_page()
         self.pages = {
             "analysis": self.analysis_page,
             "enroll": self.enroll_page,
@@ -192,6 +193,53 @@ class Ui_MainWindow(QtWidgets.QWidget):
         card_layout.addWidget(message)
         card_layout.addStretch()
         layout.addWidget(heading)
+        layout.addWidget(card, 1)
+        return page
+
+    def create_records_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setSpacing(10)
+
+        heading = QLabel("\u672c\u5730\u767b\u8bb0\u8bb0\u5f55")
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+
+        card = QFrame()
+        card.setObjectName("card")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 16, 16, 16)
+        card_layout.setSpacing(12)
+
+        toolbar = QHBoxLayout()
+        helper = QLabel("\u67e5\u770b\u548c\u5220\u9664\u5df2\u767b\u8bb0\u6307\u7eb9")
+        helper.setObjectName("helperText")
+        refresh_button = QPushButton("\u5237\u65b0\u8bb0\u5f55")
+        refresh_button.clicked.connect(self.refresh_records)
+        delete_button = QPushButton("\u5220\u9664\u9009\u4e2d\u8bb0\u5f55")
+        delete_button.clicked.connect(self.delete_selected_record)
+        toolbar.addWidget(helper)
+        toolbar.addStretch()
+        toolbar.addWidget(refresh_button)
+        toolbar.addWidget(delete_button)
+        card_layout.addLayout(toolbar)
+
+        self.records_table = QTableWidget(0, 4)
+        self.records_table.setHorizontalHeaderLabels(
+            [
+                "\u4eba\u5458\u7f16\u53f7",
+                "\u59d3\u540d",
+                "\u624b\u6307\u7f16\u53f7",
+                "\u6a21\u677f\u6570",
+            ]
+        )
+        self.records_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.records_table.setSelectionMode(QTableWidget.SingleSelection)
+        self.records_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.records_table.verticalHeader().setVisible(False)
+        self.records_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        card_layout.addWidget(self.records_table, 1)
         layout.addWidget(card, 1)
         return page
 
@@ -332,6 +380,8 @@ class Ui_MainWindow(QtWidgets.QWidget):
         }
         self.status_label.setText(status[mode])
         self.select_button.setVisible(mode == "analysis")
+        if mode == "records":
+            self.refresh_records()
 
     def get_service(self):
         if self._service is None:
@@ -428,6 +478,58 @@ class Ui_MainWindow(QtWidgets.QWidget):
             )
         finally:
             self.verify_button.setEnabled(True)
+
+    def populate_records(self, records):
+        self.records_table.setRowCount(len(records))
+        for row, record in enumerate(records):
+            values = (
+                record.person_id,
+                record.name,
+                record.finger_id,
+                str(record.template_count),
+            )
+            for column, value in enumerate(values):
+                self.records_table.setItem(row, column, QTableWidgetItem(value))
+
+    def refresh_records(self):
+        try:
+            self.populate_records(self.get_service().list_enrollments())
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "\u5237\u65b0\u5931\u8d25",
+                f"\u8bfb\u53d6\u767b\u8bb0\u8bb0\u5f55\u65f6\u53d1\u751f\u9519\u8bef:\n{error}",
+            )
+
+    def delete_selected_record(self):
+        row = self.records_table.currentRow()
+        if row < 0:
+            QMessageBox.warning(
+                self,
+                "\u672a\u9009\u62e9\u8bb0\u5f55",
+                "\u8bf7\u5148\u9009\u62e9\u8981\u5220\u9664\u7684\u6307\u7eb9\u8bb0\u5f55",
+            )
+            return
+        person_id = self.records_table.item(row, 0).text()
+        finger_id = self.records_table.item(row, 2).text()
+        answer = QMessageBox.question(
+            self,
+            "\u786e\u8ba4\u5220\u9664",
+            f"\u786e\u5b9a\u5220\u9664 {person_id} / {finger_id} \u7684\u6307\u7eb9\u6a21\u677f\u5417?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            self.get_service().delete_finger(person_id, finger_id)
+            self.refresh_records()
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "\u5220\u9664\u5931\u8d25",
+                f"\u5220\u9664\u6307\u7eb9\u8bb0\u5f55\u65f6\u53d1\u751f\u9519\u8bef:\n{error}",
+            )
 
     def closeEvent(self, event):
         if self._database is not None:

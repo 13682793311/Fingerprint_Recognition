@@ -15,6 +15,11 @@ venv/
 # Runtime output
 tmp/
 
+# Local fingerprint runtime data
+data/*.db
+data/*.db-*
+.fingerprint_cache/
+
 # OS files
 .DS_Store
 Thumbs.db

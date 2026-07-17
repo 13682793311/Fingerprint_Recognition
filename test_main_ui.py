@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QMessageBox
+from fingerprint.database import Enrollment
 
 from main import Ui_MainWindow
 from fingerprint.service import VerificationResult
@@ -103,6 +104,52 @@ class MainWindowTests(unittest.TestCase):
             "\u9a8c\u8bc1\u901a\u8fc7", self.window.verify_result.text()
         )
         self.assertIn("0.092", self.window.verify_score.text())
+
+    def test_refresh_records_populates_table(self):
+        service = Mock()
+        service.list_enrollments.return_value = [
+            Enrollment("001", "Alice", "right_index", 2)
+        ]
+        self.window._service = service
+
+        self.window.refresh_records()
+
+        self.assertEqual(self.window.records_table.rowCount(), 1)
+        self.assertEqual(self.window.records_table.item(0, 0).text(), "001")
+        self.assertEqual(self.window.records_table.item(0, 3).text(), "2")
+
+    def test_switching_to_records_loads_persisted_enrollments(self):
+        service = Mock()
+        service.list_enrollments.return_value = [
+            Enrollment("001", "Alice", "right_index", 2)
+        ]
+        self.window._service = None
+
+        with patch.object(
+            self.window, "get_service", return_value=service
+        ) as get_service:
+            self.window.switch_mode("records")
+
+        get_service.assert_called_once_with()
+        self.assertEqual(self.window.records_table.rowCount(), 1)
+
+    def test_delete_selected_record_calls_service(self):
+        service = Mock()
+        service.list_enrollments.return_value = []
+        self.window._service = service
+        self.window.populate_records([
+            Enrollment("001", "Alice", "right_index", 2)
+        ])
+        self.window.records_table.selectRow(0)
+
+        with patch.object(
+            QMessageBox, "question", return_value=QMessageBox.Yes
+        ):
+            self.window.delete_selected_record()
+
+        service.delete_finger.assert_called_once_with(
+            "001", "right_index"
+        )
 
     @patch("main.QFileDialog.getOpenFileName")
     def test_select_enrollment_image_updates_requested_slot(self, dialog):
