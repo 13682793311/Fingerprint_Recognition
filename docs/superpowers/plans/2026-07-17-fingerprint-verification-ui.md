@@ -136,7 +136,7 @@ git commit -m "feat: add fingerprint enrollment service"
 
 ```python
 def test_window_uses_readable_chinese_and_four_modes(self):
-    self.assertEqual(self.window.windowTitle(), "????????")
+    self.assertEqual(self.window.windowTitle(), "\u6307\u7eb9\u8eab\u4efd\u9a8c\u8bc1\u7cfb\u7edf")
     self.assertEqual(self.window.mode_buttons.keys(), {
         "analysis", "enroll", "verify", "records"
     })
@@ -150,7 +150,7 @@ def test_switch_mode_changes_content_without_replacing_header(self):
     self.assertIs(self.window.content_stack.currentWidget(), self.window.verify_page)
 ```
 
-Update the existing title assertion from the corrupted string to `????????`.
+Update the existing title assertion to `"\u6307\u7eb9\u8eab\u4efd\u9a8c\u8bc1\u7cfb\u7edf"` (readable value: Fingerprint Identity Verification System).
 
 - [ ] **Step 2: Run UI tests and verify RED**
 
@@ -166,10 +166,10 @@ Add `QButtonGroup`, `QComboBox`, `QFormLayout`, `QStackedWidget`, `QTableWidget`
 self.mode_buttons = {}
 mode_row = QHBoxLayout()
 for key, label in (
-    ("analysis", "????"),
-    ("enroll", "????"),
-    ("verify", "????"),
-    ("records", "????"),
+    ("analysis", "\u7279\u5f81\u5206\u6790"),
+    ("enroll", "\u6307\u7eb9\u767b\u8bb0"),
+    ("verify", "\u8eab\u4efd\u9a8c\u8bc1"),
+    ("records", "\u8bb0\u5f55\u7ba1\u7406"),
 ):
     button = QPushButton(label)
     button.setCheckable(True)
@@ -214,12 +214,12 @@ Move the current image and result cards into `create_analysis_page` without chan
 Use these exact core strings:
 
 ```python
-self.setWindowTitle("????????")
-self.status_label.setText("??????")
-image_filter = "???? (*.bmp *.png *.jpg *.jpeg *.tif *.tiff);;???? (*)"
+self.setWindowTitle("\u6307\u7eb9\u8eab\u4efd\u9a8c\u8bc1\u7cfb\u7edf")
+self.status_label.setText("\u7b49\u5f85\u9009\u62e9\u56fe\u50cf")
+image_filter = "\u56fe\u50cf\u6587\u4ef6 (*.bmp *.png *.jpg *.jpeg *.tif *.tiff);;\u6240\u6709\u6587\u4ef6 (*)"
 ```
 
-Restore card titles `????`, `????`, `????`, `?????`, and `?????`. Preserve Unicode-safe `read_image` and `write_image`.
+Restore card titles `\u539f\u59cb\u56fe\u50cf`, `\u9aa8\u67b6\u56fe\u50cf`, `\u7279\u5f81\u56fe\u50cf`, `\u7ec8\u7ed3\u70b9\u7279\u5f81`, and `\u5206\u53c9\u70b9\u7279\u5f81`. Preserve Unicode-safe `read_image` and `write_image`.
 
 - [ ] **Step 5: Run UI and full tests**
 
@@ -270,7 +270,7 @@ def test_verification_handler_displays_result(self):
     self.window.verify_finger_id.setCurrentText("right_index")
     self.window.verification_path = "query.tif"
     self.window.verify_current_finger()
-    self.assertIn("????", self.window.verify_result.text())
+    self.assertIn("\u9a8c\u8bc1\u901a\u8fc7", self.window.verify_result.text())
     self.assertIn("0.092", self.window.verify_score.text())
 ```
 
@@ -309,9 +309,9 @@ def enroll_current_finger(self):
             self.enrollment_paths,
         )
     except Exception as error:
-        QMessageBox.warning(self, "????", str(error))
+        QMessageBox.warning(self, "\u767b\u8bb0\u5931\u8d25", str(error))
         return
-    self.enroll_status.setText("???????")
+    self.enroll_status.setText("\u6307\u7eb9\u767b\u8bb0\u5df2\u4fdd\u5b58")
     self.refresh_records()
 ```
 
@@ -320,7 +320,7 @@ def enroll_current_finger(self):
 ```python
 def verify_current_finger(self):
     if not self.verification_path:
-        QMessageBox.warning(self, "????", "??????????")
+        QMessageBox.warning(self, "\u9a8c\u8bc1\u5931\u8d25", "\u8bf7\u9009\u62e9\u5f85\u9a8c\u8bc1\u6307\u7eb9\u56fe\u50cf")
         return
     try:
         result = self.get_service().verify(
@@ -329,11 +329,11 @@ def verify_current_finger(self):
             self.verification_path,
         )
     except Exception as error:
-        QMessageBox.warning(self, "????", str(error))
+        QMessageBox.warning(self, "\u9a8c\u8bc1\u5931\u8d25", str(error))
         return
-    self.verify_result.setText("??????" if result.accepted else "???????")
+    self.verify_result.setText("\u8eab\u4efd\u9a8c\u8bc1\u901a\u8fc7" if result.accepted else "\u8eab\u4efd\u9a8c\u8bc1\u672a\u901a\u8fc7")
     self.verify_score.setText(
-        f"???? {result.score:.3f} ? ?? {result.threshold:.3f} ? {result.template_count} ?????"
+        f"\u5339\u914d\u5206\u6570 {result.score:.3f} \u00b7 \u9608\u503c {result.threshold:.3f} \u00b7 {result.template_count} \u4e2a\u767b\u8bb0\u6a21\u677f"
     )
 ```
 
@@ -415,7 +415,7 @@ def delete_selected_record(self):
         return
     person_id = self.records_table.item(row, 0).text()
     finger_id = self.records_table.item(row, 2).text()
-    if QMessageBox.question(self, "????", "???????????") != QMessageBox.Yes:
+    if QMessageBox.question(self, "\u5220\u9664\u767b\u8bb0", "\u786e\u8ba4\u5220\u9664\u6240\u9009\u6307\u7eb9\u767b\u8bb0\uff1f") != QMessageBox.Yes:
         return
     self.get_service().delete_finger(person_id, finger_id)
     self.refresh_records()
