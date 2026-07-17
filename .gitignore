@@ -10,6 +10,7 @@ venv/
 .idea/
 .agents/
 .codex/
+.worktrees/
 
 # Runtime output
 tmp/
