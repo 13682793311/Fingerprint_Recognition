@@ -12,6 +12,7 @@ from fingerprint.extractor import (
     decode_descriptors,
     encode_descriptors,
     extract_minutiae_from_skeleton,
+    extract_template,
     filter_minutiae,
     read_image,
 )
@@ -73,6 +74,27 @@ class FingerprintExtractorTests(unittest.TestCase):
 
         endings = [point for point in points if point.kind == "ending"]
         self.assertEqual(len(endings), 2)
+
+    def test_minutiae_extraction_respects_valid_mask(self):
+        skeleton = np.zeros((40, 40), dtype=np.uint8)
+        skeleton[10:30, 20] = 1
+        valid = np.zeros((40, 40), dtype=bool)
+
+        points = extract_minutiae_from_skeleton(
+            skeleton, valid_mask=valid
+        )
+
+        self.assertEqual(points, ())
+
+    def test_blank_image_produces_empty_template(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "blank.tif")
+            cv2.imwrite(path, np.full((160, 200), 255, dtype=np.uint8))
+
+            template = extract_template(path)
+
+        self.assertEqual(template.minutiae, ())
+        self.assertEqual(template.descriptor_count, 0)
 
 
 if __name__ == "__main__":

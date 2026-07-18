@@ -12,6 +12,8 @@ import cv2
 import numpy as np
 from skimage import morphology
 
+from .roi import clean_ridge_map, estimate_fingerprint_roi, safe_feature_mask
+
 
 @dataclass(frozen=True)
 class Minutia:
@@ -103,15 +105,22 @@ def filter_minutiae(
         if not duplicate:
             selected.append(point)
     return tuple(selected)
-def extract_minutiae_from_skeleton(skeleton: np.ndarray) -> tuple[Minutia, ...]:
+def extract_minutiae_from_skeleton(
+    skeleton: np.ndarray, valid_mask: np.ndarray | None = None
+) -> tuple[Minutia, ...]:
     """Extract endings and bifurcations with the crossing-number rule."""
     ridge = (skeleton > 0).astype(np.uint8)
+    valid = None if valid_mask is None else np.asarray(valid_mask, dtype=bool)
+    if valid is not None and valid.shape != ridge.shape:
+        raise ValueError("Skeleton and valid mask must have the same shape")
     height, width = ridge.shape
     offsets = [(-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1)]
     points: list[Minutia] = []
     for y in range(1, height - 1):
         for x in range(1, width - 1):
             if not ridge[y, x]:
+                continue
+            if valid is not None and not valid[y, x]:
                 continue
             neighbors = [int(ridge[y + dy, x + dx]) for dy, dx in offsets]
             crossing = sum(abs(neighbors[i] - neighbors[(i + 1) % 8]) for i in range(8)) // 2
@@ -138,15 +147,23 @@ def extract_template(path: str | Path, max_dimension: int = 480) -> FingerprintT
     if scale < 1.0:
         image = cv2.resize(image, (round(image.shape[1] * scale), round(image.shape[0] * scale)), interpolation=cv2.INTER_AREA)
     enhanced = cv2.createCLAHE(2.0, (8, 8)).apply(image)
+    roi = estimate_fingerprint_roi(enhanced)
     binary = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 17, 4)
-    cleaned = morphology.remove_small_objects(binary > 0, min_size=12)
+    processing_margin = max(4, round(min(image.shape) * 0.01))
+    processing_roi = safe_feature_mask(roi, margin=processing_margin)
+    cleaned = clean_ridge_map(binary > 0, processing_roi, min_size=12)
     skeleton = morphology.skeletonize(cleaned)
-    _, descriptors = cv2.SIFT_create(nfeatures=500, contrastThreshold=0.02).detectAndCompute(enhanced, None)
+    feature_margin = max(4, round(min(image.shape) * 0.02))
+    valid_mask = safe_feature_mask(roi, margin=feature_margin)
+    sift_mask = roi.astype(np.uint8) * 255
+    _, descriptors = cv2.SIFT_create(nfeatures=500, contrastThreshold=0.02).detectAndCompute(enhanced, sift_mask)
     descriptor_count = 0 if descriptors is None else len(descriptors)
     return FingerprintTemplate(
         width=original_width,
         height=original_height,
-        minutiae=extract_minutiae_from_skeleton(skeleton),
+        minutiae=extract_minutiae_from_skeleton(
+            skeleton, valid_mask=valid_mask
+        ),
         source=str(path),
         descriptor_data=encode_descriptors(descriptors),
         descriptor_count=descriptor_count,
