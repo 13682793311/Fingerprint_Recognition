@@ -38,6 +38,23 @@ class PreProcessRoiTests(unittest.TestCase):
         self.assertEqual(len(endings), 0)
         self.assertEqual(len(branches), 0)
 
+    def test_skeleton_resize_does_not_create_dark_pixels(self):
+        skeleton = np.full((40, 40), 255, dtype=np.uint8)
+        skeleton[20, 19] = 0
+        skeleton[21, 19:21] = 0
+
+        raw, feature, _, _ = feature_detect(
+            skeleton, valid_mask=np.zeros((40, 40), dtype=bool)
+        )
+
+        expected = np.repeat(
+            np.repeat(skeleton < 128, 2, axis=0), 2, axis=1
+        )
+        actual = raw[:, :, 0] < 128
+        self.assertFalse(actual[~expected].any())
+        feature_ridges = feature[:, :, 0] < 128
+        self.assertFalse(feature_ridges[~expected].any())
+
 
 if __name__ == "__main__":
     unittest.main()

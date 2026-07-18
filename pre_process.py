@@ -129,8 +129,12 @@ def feature_detect(img, valid_mask=None):
                     cv2.circle(feature_img, (j, i), 3, (0,255,0), 0)
                     cross_data = np.r_[cross_data, [[i, j, math.floor((k+1) / 2) * 45]]]
 
-    feature_img = cv2.resize(feature_img, (m*2,n*2), interpolation=cv2.INTER_CUBIC)
-    raw_feature_img = cv2.resize(raw_feature_img, (m*2,n*2), interpolation=cv2.INTER_CUBIC)
+    feature_img = cv2.resize(
+        feature_img, (m * 2, n * 2), interpolation=cv2.INTER_NEAREST
+    )
+    raw_feature_img = cv2.resize(
+        raw_feature_img, (m * 2, n * 2), interpolation=cv2.INTER_NEAREST
+    )
 
     end_data = np.delete(end_data, 0, axis=0)
     cross_data = np.delete(cross_data, 0, axis=0)

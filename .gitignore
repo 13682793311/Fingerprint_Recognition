@@ -18,7 +18,7 @@ tmp/
 # Local fingerprint runtime data
 data/*.db
 data/*.db-*
-.fingerprint_cache/
+.fingerprint_cache*/
 
 # OS files
 .DS_Store
