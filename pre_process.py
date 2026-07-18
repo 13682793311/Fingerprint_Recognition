@@ -3,6 +3,12 @@ import numpy as np
 from skimage import morphology
 import math
 
+from fingerprint.roi import (
+    clean_ridge_map,
+    estimate_fingerprint_roi,
+    safe_feature_mask,
+)
+
 
 def median(img):
     # h, w, c = image.shape
@@ -51,7 +57,7 @@ def direction_bw(img):
     return Im
 
 
-def feature_detect(img):
+def feature_detect(img, valid_mask=None):
     feature_img = np.uint8(img)
     feature_img = cv2.cvtColor(feature_img, cv2.COLOR_GRAY2RGB)
 
@@ -105,7 +111,9 @@ def feature_detect(img):
             for j in range(1,n-1):
                 tempalte_match = abs(img[i-1:i+2, j-1:j+2]-template_end[k])
                 tempalte_match = sum(sum(tempalte_match))
-                if tempalte_match == 0:
+                if tempalte_match == 0 and (
+                    valid_mask is None or bool(valid_mask[i, j])
+                ):
                     if 10<i<m-10 and 10<j<n-10:
                         cv2.circle(feature_img, (j, i), 3, (0,0,255), 0)
                         end_data = np.r_[end_data, [[i,j,45*k]]]
@@ -115,7 +123,9 @@ def feature_detect(img):
             for j in range(1,n-1):
                 tempalte_match = abs(img[i-1:i+2, j-1:j+2]-template_cross[k])
                 tempalte_match = sum(sum(tempalte_match))
-                if tempalte_match == 0:
+                if tempalte_match == 0 and (
+                    valid_mask is None or bool(valid_mask[i, j])
+                ):
                     cv2.circle(feature_img, (j, i), 3, (0,255,0), 0)
                     cross_data = np.r_[cross_data, [[i, j, math.floor((k+1) / 2) * 45]]]
 
@@ -128,28 +138,37 @@ def feature_detect(img):
 
 
 def process(img):
-    img = cv2.resize(img, (160,160), interpolation=cv2.INTER_AREA)
+    img = cv2.resize(img, (160, 160), interpolation=cv2.INTER_AREA)
     # 均值滤波，滤波器大小为3*3
     median_img = median(img)
+    roi = estimate_fingerprint_roi(img)
+    processing_roi = safe_feature_mask(roi, margin=4)
     
     # 利用方向场，然后二值化
-    dir_img = direction_bw(median_img)
+    dir_img = clean_ridge_map(
+        direction_bw(median_img) > 0, processing_roi, min_size=10
+    )
 
     # 提取脊线骨架
     skeleton_img_bw = morphology.skeletonize(dir_img)
-    m, n = skeleton_img_bw.shape
-    skeleton_img = np.zeros((m, n))
-    for i in range(m):
-        for j in range(n):
-            if not skeleton_img_bw[i][j]:
-                skeleton_img[i][j] = 255
+    skeleton_img = np.where(skeleton_img_bw, 0, 255).astype(np.uint8)
 
     # 特征点提取
     # 原始骨架图、二级特征图、端点、分叉点
-    raw, feature_img, end_data, cross_data = feature_detect(skeleton_img)
+    valid_mask = safe_feature_mask(roi, margin=8)
+    raw, feature_img, end_data, cross_data = feature_detect(
+        skeleton_img, valid_mask=valid_mask
+    )
 
     # 均值滤波、方向场与二值化、脊线骨架、二级特征图
-    return median_img, dir_img, raw, feature_img, end_data, cross_data
+    return (
+        median_img,
+        dir_img.astype(float),
+        raw,
+        feature_img,
+        end_data,
+        cross_data,
+    )
 
 
 if __name__ == '__main__':
